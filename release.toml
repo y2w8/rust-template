@@ -1,0 +1,16 @@
+push = true
+publish = true
+tag = true
+sign-tag = false
+pre-release-commit-message = "chore: release {{version}}"
+tag-message = "Release {{version}}"
+
+# Generate changelog entry with all commits and @author handles since last tag
+pre-release-hook = [
+  "git-cliff",
+  "--tag",
+  "{{version}}",
+  "--unreleased",
+  "--prepend",
+  "CHANGELOG.md",
+]

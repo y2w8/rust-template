@@ -1,0 +1,17 @@
+[template]
+cargo_generate_version = ">=0.18.0"
+exclude = [
+    "release.toml",
+    ".github/workflows/ci.yml",
+]
+
+[placeholders.description]
+type = "string"
+prompt = "Crate description?"
+default = "A fast application written in Rust."
+
+[placeholders.license]
+type = "string"
+prompt = "License?"
+choices = ["GPL-3.0", "MIT", "Apache-2.0"]
+default = "GPL-3.0"
