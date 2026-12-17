@@ -6,11 +6,38 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
+  check:
+    name: Pre-release Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-check
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --all-targets --all-features --locked
+
   build:
     name: Build {% raw %}${{ matrix.target }}{% endraw %}
+    needs: check
     runs-on: {% raw %}${{ matrix.os }}{% endraw %}
     strategy:
       matrix:
@@ -24,7 +51,7 @@ jobs:
             binary: {{project-name}}
             asset: {{project-name}}-aarch64-linux
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -32,48 +59,57 @@ jobs:
           targets: {% raw %}${{ matrix.target }}{% endraw %}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-{% raw %}${{ matrix.target }}{% endraw %}
 
       - name: Install cross
-        run: cargo install cross --locked
+        uses: taiki-e/install-action@cross
 
       - name: Build release binary
-        run: cross build --release --target {% raw %}${{ matrix.target }}{% endraw %}
+        run: cross build --release --locked --target {% raw %}${{ matrix.target }}{% endraw %}
 
       - name: Rename binary
         run: cp target/{% raw %}${{ matrix.target }}/release/${{ matrix.binary }} ${{ matrix.asset }}{% endraw %}
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: {% raw %}${{ matrix.asset }}{% endraw %}
           path: {% raw %}${{ matrix.asset }}{% endraw %}
 
   release:
-    name: Create GitHub Release
+    name: Create Release
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Extract changelog notes for tag
+      - name: Generate SHA256 checksums
+        run: |
+          cd artifacts
+          sha256sum {{project-name}}-* > SHA256SUMS.txt
+
+      - name: Get changelog entry
         id: changelog
         run: |
-          {% raw %}VERSION=${GITHUB_REF#refs/tags/v}
-          NOTES=$(awk "/## \[$VERSION\]/{flag=1; next} /## \[/{flag=0} flag" CHANGELOG.md)
+          {% raw %}VERSION="${GITHUB_REF#refs/tags/v}"
+          NOTES=$(awk -v hdr="## [$VERSION]" 'index($0, hdr) == 1 {flag=1; next} /^## \[/ {flag=0} flag' CHANGELOG.md)
           {
-            echo "notes<<EOF"
+            echo "notes<<CHANGELOG_EOF"
             echo "$NOTES"
-            echo "EOF"
+            echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"{% endraw %}
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v3
         with:
           body: {% raw %}${{ steps.changelog.outputs.notes }}{% endraw %}
           files: artifacts/*
